@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -461,33 +462,69 @@ class PaymentGatewayControllerTest {
 
   // --- Retrieving a payment ---
 
-  @Test
-  void processedPaymentCanBeRetrieved() throws Exception {
-    when(bankClient.authorize(any())).thenReturn(new BankPaymentResponse(false, ""));
-    String id = objectMapper.readTree(postPayment(validRequest())
-        .andReturn().getResponse().getContentAsString()).get("id").asText();
+  /**
+   * For every status a POST can create, GET returns exactly what POST returned, still masked, and
+   * reads it from storage: the bank is only called once, by the POST.
+   */
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(
+      value = PaymentStatus.class, names = {"AUTHORIZED", "DECLINED", "PENDING"})
+  void retrievedPaymentMatchesProcessedPaymentAndIsMasked(PaymentStatus outcome)
+      throws Exception {
+    switch (outcome) {
+      case AUTHORIZED -> bankAuthorizes();
+      case DECLINED -> when(bankClient.authorize(any()))
+          .thenReturn(new BankPaymentResponse(false, ""));
+      default -> when(bankClient.authorize(any()))
+          .thenThrow(new BankOutcomeUnknownException("Lost the bank's response", null));
+    }
+    String created = postPayment(validRequest())
+        .andReturn().getResponse().getContentAsString();
+    String id = objectMapper.readTree(created).get("id").asText();
 
-    mvc.perform(get("/payments/" + id))
+    String retrieved = mvc.perform(get("/payments/" + id))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.id").value(id))
-        .andExpect(jsonPath("$.status").value("Declined"))
-        .andExpect(jsonPath("$.card_number_last_four").value("8877"));
+        .andExpect(jsonPath("$.status").value(outcome.getName()))
+        .andExpect(jsonPath("$.card_number_last_four").value("8877"))
+        .andExpect(jsonPath("$.card_number").doesNotExist())
+        .andExpect(jsonPath("$.cvv").doesNotExist())
+        .andReturn().getResponse().getContentAsString();
+
+    assertEquals(objectMapper.readTree(created), objectMapper.readTree(retrieved));
+    verify(bankClient, times(1)).authorize(any());
   }
 
   @Test
-  void storedPaymentIsReturned() throws Exception {
+  void storedPaymentIsReturnedWithAllFieldsWithoutCallingBank() throws Exception {
     PaymentResponse payment = new PaymentResponse(UUID.randomUUID(), PaymentStatus.AUTHORIZED,
         "4321", 12, 2030, "USD", 10);
     paymentsRepository.add(payment);
 
     mvc.perform(get("/payments/" + payment.id()))
         .andExpect(status().isOk())
+        .andExpect(jsonPath("$.id").value(payment.id().toString()))
         .andExpect(jsonPath("$.status").value("Authorized"))
         .andExpect(jsonPath("$.card_number_last_four").value("4321"))
         .andExpect(jsonPath("$.expiry_month").value(12))
         .andExpect(jsonPath("$.expiry_year").value(2030))
         .andExpect(jsonPath("$.currency").value("USD"))
-        .andExpect(jsonPath("$.amount").value(10));
+        .andExpect(jsonPath("$.amount").value(10))
+        .andExpect(jsonPath("$.length()").value(7));
+
+    verify(bankClient, never()).authorize(any());
+  }
+
+  @Test
+  void retrievedCardLastFourKeepsLeadingZeros() throws Exception {
+    bankAuthorizes();
+    Map<String, Object> body = validRequest();
+    body.put("card_number", "22224053432480123");
+    String id = objectMapper.readTree(postPayment(body)
+        .andReturn().getResponse().getContentAsString()).get("id").asText();
+
+    mvc.perform(get("/payments/" + id))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.card_number_last_four").value("0123"));
   }
 
   @Test
@@ -500,6 +537,17 @@ class PaymentGatewayControllerTest {
   @Test
   void nonUuidIdReturns404() throws Exception {
     mvc.perform(get("/payments/not-a-uuid"))
-        .andExpect(status().isNotFound());
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.message").value("Payment not found"));
+  }
+
+  @Test
+  void rejectedRequestCreatesNothingToRetrieve() throws Exception {
+    Map<String, Object> body = validRequest();
+    body.put("cvv", "1");
+
+    postPayment(body)
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.id").doesNotExist());
   }
 }
