@@ -1,82 +1,63 @@
 package com.checkout.payment.gateway.model;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
-import java.io.Serializable;
+import com.checkout.payment.gateway.validation.ValidExpiry;
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
+import com.fasterxml.jackson.databind.annotation.JsonNaming;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
 
-public class PostPaymentRequest implements Serializable {
+/**
+ * A merchant's request to process a card payment.
+ *
+ * <p>Boxed types are used so that a missing field is reported as "must not be null" instead of
+ * silently defaulting to 0.
+ */
+@ValidExpiry
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+public record PostPaymentRequest(
+    @NotBlank
+    @Pattern(regexp = "\\d{14,19}", message = "must be 14-19 numeric characters")
+    String cardNumber,
 
-  @JsonProperty("card_number_last_four")
-  private int cardNumberLastFour;
-  @JsonProperty("expiry_month")
-  private int expiryMonth;
-  @JsonProperty("expiry_year")
-  private int expiryYear;
-  private String currency;
-  private int amount;
-  private int cvv;
+    @NotNull
+    @Min(value = 1, message = "must be between 1 and 12")
+    @Max(value = 12, message = "must be between 1 and 12")
+    Integer expiryMonth,
 
-  public int getCardNumberLastFour() {
-    return cardNumberLastFour;
+    @NotNull
+    @Min(value = 1000, message = "must be a 4-digit year")
+    @Max(value = 9999, message = "must be a 4-digit year")
+    Integer expiryYear,
+
+    @NotBlank
+    @Pattern(regexp = SupportedCurrencies.REGEX, message = "must be one of " + SupportedCurrencies.LIST)
+    String currency,
+
+    @NotNull
+    @Positive
+    Integer amount,
+
+    @NotBlank
+    @Pattern(regexp = "\\d{3,4}", message = "must be 3-4 numeric characters")
+    String cvv) {
+
+  public String cardNumberLastFour() {
+    return cardNumber.substring(cardNumber.length() - 4);
   }
 
-  public void setCardNumberLastFour(int cardNumberLastFour) {
-    this.cardNumberLastFour = cardNumberLastFour;
-  }
-
-  public int getExpiryMonth() {
-    return expiryMonth;
-  }
-
-  public void setExpiryMonth(int expiryMonth) {
-    this.expiryMonth = expiryMonth;
-  }
-
-  public int getExpiryYear() {
-    return expiryYear;
-  }
-
-  public void setExpiryYear(int expiryYear) {
-    this.expiryYear = expiryYear;
-  }
-
-  public String getCurrency() {
-    return currency;
-  }
-
-  public void setCurrency(String currency) {
-    this.currency = currency;
-  }
-
-  public int getAmount() {
-    return amount;
-  }
-
-  public void setAmount(int amount) {
-    this.amount = amount;
-  }
-
-  public int getCvv() {
-    return cvv;
-  }
-
-  public void setCvv(int cvv) {
-    this.cvv = cvv;
-  }
-
-  @JsonProperty("expiry_date")
-  public String getExpiryDate() {
-    return String.format("%d/%d", expiryMonth, expiryYear);
-  }
-
+  /** Never print the full card number or CVV, so the request is safe to log by accident. */
   @Override
   public String toString() {
-    return "PostPaymentRequest{" +
-        "cardNumberLastFour=" + cardNumberLastFour +
-        ", expiryMonth=" + expiryMonth +
-        ", expiryYear=" + expiryYear +
-        ", currency='" + currency + '\'' +
-        ", amount=" + amount +
-        ", cvv=" + cvv +
-        '}';
+    return "PostPaymentRequest{cardNumber=****"
+        + (cardNumber != null && cardNumber.length() >= 4 ? cardNumberLastFour() : "")
+        + ", expiryMonth=" + expiryMonth
+        + ", expiryYear=" + expiryYear
+        + ", currency=" + currency
+        + ", amount=" + amount
+        + ", cvv=***}";
   }
 }

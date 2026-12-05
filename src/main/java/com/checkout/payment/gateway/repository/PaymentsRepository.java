@@ -1,22 +1,26 @@
 package com.checkout.payment.gateway.repository;
 
-import com.checkout.payment.gateway.model.PostPaymentResponse;
-import java.util.HashMap;
+import com.checkout.payment.gateway.model.PaymentResponse;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Repository;
 
+/**
+ * In-memory payment store (the challenge allows a test double instead of a database).
+ * ConcurrentHashMap because requests are handled on multiple threads.
+ */
 @Repository
 public class PaymentsRepository {
 
-  private final HashMap<UUID, PostPaymentResponse> payments = new HashMap<>();
+  private final Map<UUID, PaymentResponse> payments = new ConcurrentHashMap<>();
 
-  public void add(PostPaymentResponse payment) {
-    payments.put(payment.getId(), payment);
+  public void add(PaymentResponse payment) {
+    payments.put(payment.id(), payment);
   }
 
-  public Optional<PostPaymentResponse> get(UUID id) {
+  public Optional<PaymentResponse> get(UUID id) {
     return Optional.ofNullable(payments.get(id));
   }
-
 }
