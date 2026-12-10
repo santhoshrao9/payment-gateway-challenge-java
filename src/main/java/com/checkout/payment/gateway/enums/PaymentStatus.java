@@ -5,7 +5,9 @@ import com.fasterxml.jackson.annotation.JsonValue;
 public enum PaymentStatus {
   AUTHORIZED("Authorized"),
   DECLINED("Declined"),
-  REJECTED("Rejected");
+  REJECTED("Rejected"),
+  /** Sent to the bank, but its answer was lost; awaiting reconciliation. */
+  PENDING("Pending");
 
   private final String name;
 

@@ -17,11 +17,32 @@ repositories {
 
 dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-web'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.2.0'
+    // Health checks and metrics (versions managed by Spring Boot's dependency BOM).
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    // Version managed by Spring Boot's dependency BOM.
+    testImplementation 'org.testcontainers:junit-jupiter'
 }
 
+// Unit and MVC tests: no external dependencies, run on every build.
 tasks.named('test') {
-    useJUnitPlatform()
+    useJUnitPlatform {
+        excludeTags 'integration'
+    }
+}
+
+// Tests against the real bank simulator, started by Testcontainers. Requires Docker to be running.
+tasks.register('integrationTest', Test) {
+    description = 'Runs tests against the bank simulator in a Testcontainers container (requires Docker).'
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform {
+        includeTags 'integration'
+    }
+    shouldRunAfter tasks.named('test')
 }

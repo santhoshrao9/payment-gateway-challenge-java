@@ -1,20 +1,8 @@
 package com.checkout.payment.gateway.model;
 
-public class ErrorResponse {
-  private final String message;
+import io.swagger.v3.oas.annotations.media.Schema;
 
-  public ErrorResponse(String message) {
-    this.message = message;
-  }
-
-  public String getMessage() {
-    return message;
-  }
-
-  @Override
-  public String toString() {
-    return "ErrorResponse{" +
-        "message='" + message + '\'' +
-        '}';
-  }
+/** Returned with 404, 409 and 502. */
+public record ErrorResponse(
+    @Schema(description = "What went wrong, and whether a retry is safe") String message) {
 }
