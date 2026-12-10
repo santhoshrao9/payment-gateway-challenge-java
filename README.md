@@ -15,7 +15,12 @@ docker-compose up -d              # bank simulator on :8080
 ./gradlew integrationTest         # end-to-end tests; starts its own simulator container (needs Docker running, not docker-compose)
 ```
 
-API docs (Swagger UI): http://localhost:8090/swagger-ui/index.html
+API docs (Swagger UI): http://localhost:8090/swagger-ui/index.html. Every status code is documented
+with its body and an example, and "Try it out" starts with a valid request.
+Raw OpenAPI: http://localhost:8090/v3/api-docs
+
+Health and metrics (management port 8091, see [Health and metrics](#health-and-metrics)):
+http://localhost:8091/actuator/health/liveness, `/actuator/health/readiness`, `/actuator/prometheus`
 
 ### Postman
 
@@ -72,16 +77,38 @@ curl -i -X POST localhost:8090/payments \
 | `card_number` | required, 14–19 numeric characters |
 | `expiry_month` | required, 1–12 |
 | `expiry_year` | required, 4 digits (`27` is rejected rather than guessed as 2027); month + year must not be in the past (a card is valid until the end of its expiry month, UTC) |
-| `currency` | required, one of `GBP`, `USD`, `EUR` |
-| `amount` | required, positive integer in minor units (`1050` = £10.50). Decimals are rejected, not truncated. |
+| `currency` | required, exactly `GBP`, `USD` or `EUR` (uppercase) |
+| `amount` | required, integer of at least 1 in minor units (`1050` = £10.50). Decimals are rejected, not truncated. `0` is rejected (see [Zero amounts](#zero-amounts)). |
 | `cvv` | required, 3–4 numeric characters |
 
-All failing fields are reported together.
+All failing fields are reported together, as long as the JSON can be read. A value of the wrong
+type, or an unsupported currency, stops the body from being read at all, so that error is reported
+on its own (see below).
 
 JSON types are strict: numbers must be JSON numbers and strings must be JSON strings. So
 `"amount": "1050"`, `"amount": 10.5`, `"card_number": 2222405343248877` and `"cvv": 123` are all
 rejected (`<field>: invalid value`) instead of being converted. That way a client bug can't silently
 change a payment, and a CVV sent as a number can't lose its leading zero.
+
+**Currency is an enum.** `Currency` (`GBP`, `USD`, `EUR`) is used in the request, the stored
+payment, the response and the bank request, so an unsupported currency can't get past the edge of
+the API. Anything else (`"JPY"`, `"gbp"`, `""`) is rejected with
+`currency: must be one of GBP, USD, EUR`. Jackson would normally also accept a number and map it
+by position (`"currency": 0` would become `GBP`); that is turned off, so numbers are rejected too.
+Adding a currency is one line in the enum.
+
+### Zero amounts
+
+`amount: 0` is **rejected**. A zero-value payment almost always means a merchant bug (an empty
+basket, a unit conversion that rounded down), and charging nothing through the bank is never what
+was intended.
+
+There are legitimate zero-amount cases, mainly **card verification**: checking that a card is
+real and active before saving it for later, such as for a subscription or a free trial. That is a
+different operation, so if it were needed I'd add it explicitly, for example a separate
+`POST /payments/verifications` endpoint or a `"type": "verification"` field. I wouldn't relax the
+rule for all payments, because that would let an accidental `0` through for normal payments. The
+simulator has no notion of verification, so this is left out.
 
 ## Design decisions and assumptions
 
@@ -150,10 +177,42 @@ restart, and nothing is scoped per merchant.
 
 **JSON naming.** snake_case for requests and responses, consistent with the bank API.
 
+## Health and metrics
+
+Spring Boot Actuator runs on a separate **management port (8091)**, so health checks and metrics
+aren't reachable through the public API port. Override it with `MANAGEMENT_SERVER_PORT`.
+
+| Endpoint | Use |
+|---|---|
+| `/actuator/health/liveness` | The process is responsive. An orchestrator restarts the instance if this fails. |
+| `/actuator/health/readiness` | The instance can take traffic. It deliberately doesn't check the bank: if the bank is down, every instance would go unready and merchants would get load balancer errors instead of our clear `502`. |
+| `/actuator/prometheus` | All metrics, in Prometheus format, tagged `application="payment-gateway"`. |
+
+**Metrics.** Most come from Spring for free. We add only what it can't know.
+
+| Metric | Source | Answers |
+|---|---|---|
+| `http_server_requests_seconds` (by `uri`, `method`, `status`) | Spring | Request rate, 400 Rejected rate, 502 rate, 404 rate, our latency (p95/p99 via histograms) |
+| `http_client_requests_seconds` (by `uri`, `status`, `exception`) | Spring, because `BankSimulatorClient` uses the injected `RestTemplateBuilder` | Bank latency and errors; timeouts appear under `exception` |
+| `payments_processed_total{outcome=...}` | `PaymentMetrics` | Payments by outcome: `authorized`, `declined`, `pending`, `bank_unavailable`, `replayed` (Idempotency-Key retries). Rejected requests aren't payments; they show in `http_server_requests` with status 400. |
+| `payments_pending` | `PaymentMetrics` (gauge) | Payments whose bank outcome is unknown, awaiting reconciliation |
+
+Tags never contain payment ids, card digits or idempotency keys: every distinct tag value creates
+a new time series, and card data must never leave the service.
+
+**Alerts I'd set up** (not built; they belong in the monitoring system):
+- `502` rate above a threshold for 5 minutes: the bank is failing.
+- Bank p99 latency approaching the 10s read timeout: Pending payments are about to appear.
+- `payments_pending` above 0 for longer than the reconciliation window: money in an unknown state.
+- Sudden rise in the declined share: an issuer or fraud problem.
+
 ### Fixed in the provided skeleton
 - `@RestController("api")` set a bean name, not a URL path, and there was no POST endpoint.
 - The request model had `card_number_last_four` instead of the card number, and an `int` CVV.
-- Expiry was sent to the bank as `4/2025` instead of `04/2025`.
+- Expiry was sent to the bank as `4/2025` instead of `04/2025`. The bank's documented format is
+  `MM/YYYY`, so single-digit months are now zero-padded and 10–12 are sent unchanged. The simulator
+  only checks that `expiry_date` is present, so it accepted the old format; a real acquirer
+  following that contract could reject it or misread it.
 - The request's `toString()` printed the CVV.
 - The repository used a non-thread-safe `HashMap`.
 
@@ -162,7 +221,8 @@ restart, and nothing is scoped per merchant.
 - Authentication (API keys / OAuth) and rate limiting.
 - The reconciliation job or bank webhook for `Pending` payments, and merchant webhooks (see above).
 - Expiry of idempotency keys (e.g. after 24h) and storing them alongside payments.
-- Circuit breaker on the bank client, metrics and tracing.
+- Circuit breaker on the bank client, tracing (OpenTelemetry), a request id on every log line, and
+  JSON logs.
 - Currency-aware amount limits (e.g. minor-unit exponent per currency).
 
 ## Tests
@@ -174,10 +234,17 @@ restart, and nothing is scoped per merchant.
   Idempotency-Key, idempotency replay, key reuse and release, and retrieval.
 - `BankSimulatorClientTest`: the bank wire format and how each bank failure is classified
   (`MockRestServiceServer`).
+- `BankPaymentRequestTest`: expiry is sent as `MM/YYYY` (months 1, 4 and 9 padded; 10 and 12 unchanged).
 - `BankFailureHandlingTest`: the whole app with the real bank client against a mocked bank
   endpoint. An unreadable or empty 200, a read timeout or a connection reset ends as `202 Pending`
   and is retrievable as Pending; a bank `503` ends as `502` with nothing stored.
 - `ExpiryValidatorTest`: expiry boundaries with a fixed clock.
+- `ApiDocumentationTest`: the OpenAPI document lists every status code with the right body schema,
+  and the required Idempotency-Key header, so the docs can't drift from the API.
+- `PaymentMetricsTest`: each outcome is counted once under the right tag, a replay isn't counted as
+  a new payment, a rejected request isn't counted, and a Pending payment raises the gauge.
+- `ActuatorEndpointsTest`: liveness and readiness are UP, Prometheus exposes the payment and HTTP
+  metrics, and actuator is not reachable on the public API port.
 - `IdempotencyStoreTest`: key lifecycle, including 20 concurrent requests where only one claims the key.
 - `PaymentGatewayIntegrationTest` (`./gradlew integrationTest`): end-to-end against the real
   simulator (cards ending 7 → Authorized, 2 → Declined, 0 → 502). Testcontainers starts the same

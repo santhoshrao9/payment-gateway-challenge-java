@@ -10,6 +10,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import com.checkout.payment.gateway.enums.Currency;
 import com.checkout.payment.gateway.exception.BankOutcomeUnknownException;
 import com.checkout.payment.gateway.exception.BankUnavailableException;
 import java.net.ConnectException;
@@ -32,7 +33,7 @@ class BankSimulatorClientTest {
   // MockRestServiceServer sees the path before RestTemplate's root URI is applied.
   private static final String BANK_URL = "/payments";
   private static final BankPaymentRequest REQUEST =
-      new BankPaymentRequest("2222405343248877", "04/2099", "GBP", 100, "012");
+      new BankPaymentRequest("2222405343248877", "04/2099", Currency.GBP, 100, "012");
 
   @Autowired
   private BankSimulatorClient client;

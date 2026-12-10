@@ -17,6 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.checkout.payment.gateway.client.AcquiringBankClient;
 import com.checkout.payment.gateway.client.BankPaymentRequest;
 import com.checkout.payment.gateway.client.BankPaymentResponse;
+import com.checkout.payment.gateway.enums.Currency;
 import com.checkout.payment.gateway.enums.PaymentStatus;
 import com.checkout.payment.gateway.exception.BankOutcomeUnknownException;
 import com.checkout.payment.gateway.exception.BankUnavailableException;
@@ -161,7 +162,8 @@ class PaymentGatewayControllerTest {
         Arguments.of("expiry_month", 13, "expiry_month: must be between 1 and 12"),
         Arguments.of("expiry_year", null, "expiry_year: must not be null"),
         Arguments.of("expiry_year", 2020, "expiry_year: card expiry date must be in the future"),
-        Arguments.of("currency", null, "currency: must not be blank"),
+        Arguments.of("currency", null, "currency: must not be null"),
+        Arguments.of("currency", "", "currency: must be one of GBP, USD, EUR"),
         Arguments.of("currency", "JPY", "currency: must be one of GBP, USD, EUR"),
         Arguments.of("currency", "gbp", "currency: must be one of GBP, USD, EUR"),
         Arguments.of("currency", "GBPX", "currency: must be one of GBP, USD, EUR"),
@@ -175,7 +177,10 @@ class PaymentGatewayControllerTest {
         Arguments.of("expiry_year", "2099", "expiry_year: invalid value"),
         Arguments.of("card_number", 2222405343248877L, "card_number: invalid value"),
         Arguments.of("cvv", 123, "cvv: invalid value"),
-        Arguments.of("currency", 826, "currency: invalid value"),
+        // Jackson would otherwise map a number to an enum by position: 0 -> GBP.
+        Arguments.of("currency", 0, "currency: must be one of GBP, USD, EUR"),
+        Arguments.of("currency", 826, "currency: must be one of GBP, USD, EUR"),
+        Arguments.of("currency", true, "currency: must be one of GBP, USD, EUR"),
         Arguments.of("cvv", null, "cvv: must not be blank"),
         Arguments.of("cvv", "12", "cvv: must be 3-4 numeric characters"),
         Arguments.of("cvv", "12345", "cvv: must be 3-4 numeric characters"),
@@ -245,7 +250,7 @@ class PaymentGatewayControllerTest {
   }
 
   @ParameterizedTest(name = "{0}")
-  @ValueSource(strings = {"card_number", "currency", "cvv"})
+  @ValueSource(strings = {"card_number", "cvv"})
   void emptyStringIsRejectedAsBlank(String field) throws Exception {
     Map<String, Object> body = validRequest();
     body.put(field, "");
@@ -497,7 +502,7 @@ class PaymentGatewayControllerTest {
   @Test
   void storedPaymentIsReturnedWithAllFieldsWithoutCallingBank() throws Exception {
     PaymentResponse payment = new PaymentResponse(UUID.randomUUID(), PaymentStatus.AUTHORIZED,
-        "4321", 12, 2030, "USD", 10);
+        "4321", 12, 2030, Currency.USD, 10);
     paymentsRepository.add(payment);
 
     mvc.perform(get("/payments/" + payment.id()))

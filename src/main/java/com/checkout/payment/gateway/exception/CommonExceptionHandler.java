@@ -4,6 +4,8 @@ import com.checkout.payment.gateway.controller.PaymentGatewayController;
 import com.checkout.payment.gateway.model.ErrorResponse;
 import com.checkout.payment.gateway.model.RejectedPaymentResponse;
 import com.fasterxml.jackson.databind.JsonMappingException;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
+import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
@@ -38,7 +40,7 @@ public class CommonExceptionHandler {
       String field = mapping.getPath().stream()
           .map(JsonMappingException.Reference::getFieldName)
           .collect(Collectors.joining("."));
-      error = field + ": invalid value";
+      error = field + ": " + invalidValueMessage(mapping);
     }
     return ResponseEntity.badRequest().body(new RejectedPaymentResponse(List.of(error)));
   }
@@ -76,6 +78,17 @@ public class CommonExceptionHandler {
 
   private static ResponseEntity<ErrorResponse> error(HttpStatus status, String message) {
     return ResponseEntity.status(status).body(new ErrorResponse(message));
+  }
+
+  /** For an enum field (currency) list the accepted values; otherwise the type was wrong. */
+  private static String invalidValueMessage(JsonMappingException mapping) {
+    if (mapping instanceof MismatchedInputException mismatch
+        && mismatch.getTargetType() != null && mismatch.getTargetType().isEnum()) {
+      return "must be one of " + Arrays.stream(mismatch.getTargetType().getEnumConstants())
+          .map(Object::toString)
+          .collect(Collectors.joining(", "));
+    }
+    return "invalid value";
   }
 
   /** Report errors with the JSON field names the merchant sent (expiryYear -> expiry_year). */

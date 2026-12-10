@@ -1,5 +1,6 @@
 package com.checkout.payment.gateway.client;
 
+import com.checkout.payment.gateway.enums.Currency;
 import com.checkout.payment.gateway.model.PostPaymentRequest;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
@@ -11,7 +12,7 @@ import com.fasterxml.jackson.databind.annotation.JsonNaming;
 public record BankPaymentRequest(
     String cardNumber,
     String expiryDate,
-    String currency,
+    Currency currency,
     int amount,
     String cvv) {
 

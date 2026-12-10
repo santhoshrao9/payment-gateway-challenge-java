@@ -1,8 +1,10 @@
 package com.checkout.payment.gateway.model;
 
+import com.checkout.payment.gateway.enums.Currency;
 import com.checkout.payment.gateway.enums.PaymentStatus;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.UUID;
 
 /**
@@ -13,11 +15,20 @@ import java.util.UUID;
  */
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
 public record PaymentResponse(
+    @Schema(description = "Payment id, used to retrieve it")
     UUID id,
+    @Schema(description = "Authorized, Declined, or Pending when the bank's answer was lost. "
+        + "Never Rejected: rejected requests are not stored.")
     PaymentStatus status,
+    @Schema(description = "Last four digits of the card; the full number is never returned",
+        example = "8877")
     String cardNumberLastFour,
+    @Schema(example = "4")
     int expiryMonth,
+    @Schema(example = "2030")
     int expiryYear,
-    String currency,
+    @Schema(example = "GBP")
+    Currency currency,
+    @Schema(description = "Minor units", example = "1050")
     int amount) {
 }

@@ -31,7 +31,9 @@ import org.testcontainers.utility.MountableFile;
  */
 @Tag("integration")
 @Testcontainers
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+// Random management port too, so the test doesn't clash with a gateway already running on 8091.
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    properties = "management.server.port=0")
 class PaymentGatewayIntegrationTest {
 
   private static final int SIMULATOR_PORT = 8080;

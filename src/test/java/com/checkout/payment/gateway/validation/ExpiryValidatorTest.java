@@ -3,6 +3,7 @@ package com.checkout.payment.gateway.validation;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.checkout.payment.gateway.enums.Currency;
 import com.checkout.payment.gateway.model.PostPaymentRequest;
 import java.time.Clock;
 import java.time.Instant;
@@ -39,7 +40,7 @@ class ExpiryValidatorTest {
   }
 
   private static PostPaymentRequest request(Integer month, Integer year) {
-    return new PostPaymentRequest("2222405343248877", month, year, "GBP", 100, "123");
+    return new PostPaymentRequest("2222405343248877", month, year, Currency.GBP, 100, "123");
   }
 
   private static ConstraintValidatorContext context() {

@@ -8,6 +8,7 @@ import com.checkout.payment.gateway.exception.BankOutcomeUnknownException;
 import com.checkout.payment.gateway.exception.BankUnavailableException;
 import com.checkout.payment.gateway.exception.InvalidIdempotencyKeyException;
 import com.checkout.payment.gateway.exception.PaymentNotFoundException;
+import com.checkout.payment.gateway.metrics.PaymentMetrics;
 import com.checkout.payment.gateway.model.PaymentResponse;
 import com.checkout.payment.gateway.model.PostPaymentRequest;
 import com.checkout.payment.gateway.model.ProcessedPayment;
@@ -28,12 +29,15 @@ public class PaymentGatewayService {
   private final PaymentsRepository paymentsRepository;
   private final IdempotencyStore idempotencyStore;
   private final AcquiringBankClient bankClient;
+  private final PaymentMetrics paymentMetrics;
 
   public PaymentGatewayService(PaymentsRepository paymentsRepository,
-      IdempotencyStore idempotencyStore, AcquiringBankClient bankClient) {
+      IdempotencyStore idempotencyStore, AcquiringBankClient bankClient,
+      PaymentMetrics paymentMetrics) {
     this.paymentsRepository = paymentsRepository;
     this.idempotencyStore = idempotencyStore;
     this.bankClient = bankClient;
+    this.paymentMetrics = paymentMetrics;
   }
 
   public PaymentResponse getPaymentById(UUID id) {
@@ -57,6 +61,7 @@ public class PaymentGatewayService {
     Optional<UUID> earlierPayment = idempotencyStore.begin(idempotencyKey);
     if (earlierPayment.isPresent()) {
       LOG.info("Replaying payment {} for repeated Idempotency-Key", earlierPayment.get());
+      paymentMetrics.replayed();
       return new ProcessedPayment(getPaymentById(earlierPayment.get()), true);
     }
 
@@ -65,8 +70,12 @@ public class PaymentGatewayService {
       // Pending payments keep the key too, so a retry returns the same Pending payment
       // instead of sending a second charge to the bank.
       idempotencyStore.complete(idempotencyKey, payment.id());
+      paymentMetrics.paymentProcessed(payment.status());
       return new ProcessedPayment(payment, false);
     } catch (RuntimeException e) {
+      if (e instanceof BankUnavailableException) {
+        paymentMetrics.bankUnavailable();
+      }
       // The bank never saw the request (e.g. connection refused), so a retry is safe.
       idempotencyStore.release(idempotencyKey);
       throw e;
